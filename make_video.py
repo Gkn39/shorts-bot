@@ -1,4 +1,4 @@
-import os, json, subprocess, requests
+import os, json, subprocess, requests, time
 
 KEY = os.environ["PIXABAY_KEY"]
 scenes, _ = json.JSONDecoder().raw_decode(os.environ["SCENES"].strip())
@@ -17,6 +17,31 @@ def srt_time(t):
     h = int(t // 3600); m = int(t % 3600 // 60); s = t % 60
     return f"{h:02}:{m:02}:{s:06.3f}".replace(".", ",")
 
+def make_voices():
+    files = []
+    try:
+        for i, s in enumerate(scenes):
+            out = f"a{i}.mp3"
+            ok = False
+            for n in range(3):
+                r = subprocess.run(["edge-tts", "--voice", VOICE,
+                    "--text", s["text"], "--write-media", out])
+                if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+                    ok = True
+                    break
+                time.sleep(3)
+            if not ok:
+                raise RuntimeError("edge-tts failed")
+            files.append(out)
+    except RuntimeError:
+        from gtts import gTTS
+        files = []
+        for i, s in enumerate(scenes):
+            out = f"a{i}.mp3"
+            gTTS(s["text"], lang="en").save(out)
+            files.append(out)
+    return files
+
 def search(q):
     r = requests.get("https://pixabay.com/api/videos/",
         params={"key": KEY, "q": q, "per_page": 10, "safesearch": "true"})
@@ -30,20 +55,12 @@ def get_video(kw, i):
     with open(path, "wb") as fh:
         fh.write(requests.get(url).content)
     return path
-def tts(text, out):
-    for n in range(5):
-        r = subprocess.    tts(s["text"], a)
-        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
-            return
-        time.sleep(3 + n * 3)
-    from gtts import gTTS
-    gTTS(text, lang="en").save(out)
+
+voices = make_voices()
 t = 0
 srt, clips, auds = [], [], []
 for i, s in enumerate(scenes):
-    a = f"a{i}.mp3"
-    run(["edge-tts", "--voice", VOICE, "--text", s["text"],
-         "--write-media", a])
+    a = voices[i]
     d = duration(a) + 0.15
     raw = get_video(s["keyword"], i)
     c = f"c{i}.mp4"
