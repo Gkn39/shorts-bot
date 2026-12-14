@@ -1,13 +1,13 @@
 import os
 import json
 import subprocess
-import requests
 import time
+import requests
 
-KEY = os.environ["PIXABAY_KEY"]
 scenes, _ = json.JSONDecoder().raw_decode(os.environ["SCENES"].strip())
 VOICE = os.environ.get("TTS_VOICE", "en-US-AndrewNeural")
-DEFAULT_KW = os.environ.get("DEFAULT_KEYWORD", "dark moody abstract")
+FPS = 30
+W, H = 1080, 1920
 
 
 def run(cmd):
@@ -20,7 +20,7 @@ def duration(f):
         "-show_entries", "format=duration",
         "-of", "default=nw=1:nk=1", f
     ])
-    return max(0.2, float(out))
+    return max(0.3, float(out))
 
 
 def srt_time(t):
@@ -31,7 +31,7 @@ def srt_time(t):
     return f"{h:02}:{m:02}:{s:06.3f}".replace(".", ",")
 
 
-def split_caption_chunks(text, max_words=4):
+def split_chunks(text, max_words=4):
     words = text.strip().split()
     if not words:
         return []
@@ -46,7 +46,7 @@ def make_voices():
         for _ in range(3):
             r = subprocess.run([
                 "edge-tts", "--voice", VOICE,
-                "--rate", "+10%",
+                "--rate", "+5%",
                 "--text", s["text"], "--write-media", out
             ])
             if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
@@ -60,65 +60,70 @@ def make_voices():
     return files
 
 
-def search(q):
-    try:
-        r = requests.get(
-            "https://pixabay.com/api/videos/",
-            params={"key": KEY, "q": q, "per_page": 15, "safesearch": "true"},
-            timeout=20
+def get_image(scene, i):
+    src = scene.get("image") or f"assets/scene_{i}.png"
+    out = f"img{i}.png"
+    if src.startswith("http://") or src.startswith("https://"):
+        resp = requests.get(src, timeout=30)
+        resp.raise_for_status()
+        with open(out, "wb") as f:
+            f.write(resp.content)
+        return out
+    if os.path.exists(src):
+        return src
+    raise FileNotFoundError(f"Görsel bulunamadı: {src}")
+
+
+def animate_image(img_path, dur, idx, out_clip):
+    frames = max(1, int(round(dur * FPS)))
+    # Sahne sırasına göre farklı kamera hareketi (zoom-in, zoom-out, yatay kaydırma)
+    mode = idx % 3
+    if mode == 0:
+        zp = (
+            f"zoompan=z='min(zoom+0.0012,1.18)':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={frames}:s={W}x{H}:fps={FPS}"
         )
-        r.raise_for_status()
-        return r.json().get("hits", [])
-    except Exception:
-        return []
+    elif mode == 1:
+        zp = (
+            f"zoompan=z='if(eq(on,1),1.18,max(zoom-0.0012,1.0))':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={frames}:s={W}x{H}:fps={FPS}"
+        )
+    else:
+        zp = (
+            f"zoompan=z='1.12':"
+            f"x='(iw-iw/zoom)*on/{max(1, frames-1)}':"
+            f"y='ih/2-(ih/zoom/2)':"
+            f"d={frames}:s={W}x{H}:fps={FPS}"
+        )
 
-
-def get_video(kw, i):
-    vids = search(kw) or search(DEFAULT_KW) or search("abstract")
-    if not vids:
-        raise RuntimeError(f"No Pixabay videos found for keyword: {kw}")
-    hit = vids[(i * 2) % len(vids)]
-    v = hit.get("videos", {})
-    large_url = (v.get("large") or {}).get("url")
-    medium_url = (v.get("medium") or {}).get("url")
-    url = large_url or medium_url
-    if not url:
-        raise RuntimeError("No downloadable video URL in Pixabay response")
-
-    path = f"raw{i}.mp4"
-    resp = requests.get(url, timeout=30)
-    resp.raise_for_status()
-    with open(path, "wb") as fh:
-        fh.write(resp.content)
-    return path
+    vf = (
+        f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,"
+        f"crop={W*2}:{H*2},"
+        f"{zp},"
+        f"eq=brightness=-0.03:contrast=1.08:saturation=1.05,"
+        f"format=yuv420p"
+    )
+    run([
+        "ffmpeg", "-y", "-loop", "1", "-i", img_path,
+        "-vf", vf, "-t", str(dur),
+        "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+        out_clip
+    ])
 
 
 voices = make_voices()
 t = 0.0
-srt_entries = []
-clips = []
-auds = []
 sub_idx = 1
+srt_entries, clips, auds = [], [], []
 
 for i, s in enumerate(scenes):
     a = voices[i]
-    d = duration(a) + 0.08
-    raw = get_video(s.get("keyword", DEFAULT_KW), i)
+    d = duration(a) + 0.1
+    img = get_image(s, i)
     c = f"c{i}.mp4"
-
-    # Tek tip koyu/kontrastlı atmosfer + 9:16 dikey kırpma
-    vf_chain = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,"
-        "eq=brightness=-0.06:contrast=1.12:saturation=0.9,"
-        "fps=30"
-    )
-    run([
-        "ffmpeg", "-y", "-stream_loop", "-1", "-i", raw, "-t", str(d),
-        "-vf", vf_chain,
-        "-an", "-c:v", "libx264", "-preset", "veryfast",
-        "-pix_fmt", "yuv420p", c
-    ])
+    animate_image(img, d, i, c)
 
     pa = f"p{i}.m4a"
     run([
@@ -126,15 +131,12 @@ for i, s in enumerate(scenes):
         "-c:a", "aac", "-ar", "44100", "-ac", "2", pa
     ])
 
-    # Sahne metnini kısa alt yazı parçalarına böl
-    chunks = split_caption_chunks(s["text"], max_words=4)
+    chunks = split_chunks(s["text"], max_words=4)
     if chunks:
         step = d / len(chunks)
         for j, chunk in enumerate(chunks):
-            c_start = t + j * step
-            c_end = t + (j + 1) * step
             srt_entries.append(
-                f"{sub_idx}\n{srt_time(c_start)} --> {srt_time(c_end)}\n{chunk}\n"
+                f"{sub_idx}\n{srt_time(t + j*step)} --> {srt_time(t + (j+1)*step)}\n{chunk}\n"
             )
             sub_idx += 1
 
@@ -159,4 +161,3 @@ run([
     "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-shortest", "out.mp4"
 ])
-            
