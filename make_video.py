@@ -30,7 +30,14 @@ def get_video(kw, i):
     with open(path, "wb") as fh:
         fh.write(requests.get(url).content)
     return path
-
+def tts(text, out):
+    for n in range(5):
+        r = subprocess.    tts(s["text"], a)
+        if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+            return
+        time.sleep(3 + n * 3)
+    from gtts import gTTS
+    gTTS(text, lang="en").save(out)
 t = 0
 srt, clips, auds = [], [], []
 for i, s in enumerate(scenes):
