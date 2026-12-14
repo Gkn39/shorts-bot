@@ -2,10 +2,15 @@ import os
 import json
 import subprocess
 import time
+import urllib.parse
 import requests
 
 scenes, _ = json.JSONDecoder().raw_decode(os.environ["SCENES"].strip())
 VOICE = os.environ.get("TTS_VOICE", "en-US-AndrewNeural")
+STYLE_SUFFIX = os.environ.get(
+    "STYLE_SUFFIX",
+    "stylized 3d animation, moody cinematic lighting, expressive character, 9:16 vertical, sharp detail"
+)
 FPS = 30
 W, H = 1080, 1920
 
@@ -49,7 +54,7 @@ def make_voices():
                 "--rate", "+5%",
                 "--text", s["text"], "--write-media", out
             ])
-            if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+            if r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 200:
                 ok = True
                 break
             time.sleep(3)
@@ -61,22 +66,38 @@ def make_voices():
 
 
 def get_image(scene, i):
-    src = scene.get("image") or f"assets/scene_{i}.png"
     out = f"img{i}.png"
-    if src.startswith("http://") or src.startswith("https://"):
+    src = scene.get("image")
+    if src and (src.startswith("http://") or src.startswith("https://")):
         resp = requests.get(src, timeout=30)
         resp.raise_for_status()
         with open(out, "wb") as f:
             f.write(resp.content)
         return out
-    if os.path.exists(src):
+    if src and os.path.exists(src):
         return src
-    raise FileNotFoundError(f"Görsel bulunamadı: {src}")
+
+    prompt = scene.get("prompt") or scene["text"]
+    full_prompt = f"{prompt}, {STYLE_SUFFIX}"
+    encoded = urllib.parse.quote(full_prompt)
+    url = f"https://image.pollinations.ai/prompt/{encoded}?width={W}&height={H}&nologo=true&seed={i + 101}"
+
+    for attempt in range(3):
+        try:
+            resp = requests.get(url, timeout=60)
+            resp.raise_for_status()
+            if len(resp.content) > 1000:
+                with open(out, "wb") as f:
+                    f.write(resp.content)
+                return out
+        except Exception:
+            time.sleep(3 * (attempt + 1))
+
+    raise RuntimeError(f"Sahne {i} için görsel alınamadı.")
 
 
 def animate_image(img_path, dur, idx, out_clip):
     frames = max(1, int(round(dur * FPS)))
-    # Sahne sırasına göre farklı kamera hareketi (zoom-in, zoom-out, yatay kaydırma)
     mode = idx % 3
     if mode == 0:
         zp = (
@@ -161,3 +182,4 @@ run([
     "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-shortest", "out.mp4"
 ])
+            
