@@ -1,7 +1,7 @@
 import os, json, subprocess, requests
 
 KEY = os.environ["PIXABAY_KEY"]
-scenes = json.loads(os.environ["SCENES"])
+scenes, _ = json.JSONDecoder().raw_decode(os.environ["SCENES"].strip())
 VOICE = "en-US-AndrewNeural"
 
 def run(cmd):
