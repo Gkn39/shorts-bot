@@ -1,0 +1,26 @@
+name: make-video
+on:
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: "Sahneler JSON"
+        required: false
+        default: '[{"text":"AI is changing everything.","keyword":"robot"},{"text":"Here are three tools you must try.","keyword":"laptop typing"}]'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install edge-tts requests
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python make_video.py
+        env:
+          PIXABAY_KEY: ${{ secrets.PIXABAY_KEY }}
+          SCENES: ${{ github.event.inputs.scenes }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: out.mp4
