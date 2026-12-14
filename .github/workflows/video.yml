@@ -5,7 +5,7 @@ on:
       scenes:
         description: "Sahneler JSON"
         required: false
-        default: '[{"text":"AI is changing everything.","keyword":"robot"},{"text":"Here are three tools you must try.","keyword":"laptop typing"}]'
+        default: '[{"text":"Most people are still using AI the wrong way.","keyword":"confused laptop"},{"text":"Here are three simple habits that change everything.","keyword":"typing keyboard"},{"text":"One. Stop asking vague questions.","keyword":"thinking"},{"text":"Give the AI a clear goal, some context, and the format you want.","keyword":"writing notes"},{"text":"Two. Let AI do the boring work.","keyword":"office computer"},{"text":"Emails, summaries, research. Save hours every single week.","keyword":"busy office"},{"text":"Three. Always check the answer yourself.","keyword":"magnifying glass"},{"text":"AI is powerful, but you are still the one in charge.","keyword":"robot hand"},{"text":"Follow for more AI tips that actually work.","keyword":"futuristic city"}]'
 jobs:
   build:
     runs-on: ubuntu-latest
